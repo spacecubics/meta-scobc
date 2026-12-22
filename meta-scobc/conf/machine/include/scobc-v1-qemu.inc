@@ -21,15 +21,20 @@ ENABLE_SP_EMULATION ??= "1"
 MACHINEOVERRIDES .= ":scobc-qemu-boot-${SCOBC_QEMU_BOOT_SOURCE}:scobc-qemu-os-${SCOBC_QEMU_OS_SOURCE}"
 MACHINEOVERRIDES .= "${@':scobc-qemu-sp' if bb.utils.to_boolean(d.getVar('ENABLE_SP_EMULATION'), False) else ''}"
 
+# Keep writes private to each QEMU process, including across guest resets (not QEMU instance restarts)
+SCOBC_QEMU_SNAPSHOT ??= "1"
+SCOBC_QEMU_SNAPSHOT_OPT = "${@',snapshot=on' if bb.utils.to_boolean(d.getVar('SCOBC_QEMU_SNAPSHOT'), True) else ''}"
+
 # The board has 4 GB of DDR memory
 QB_MEM ?= "-m 4G"
 
 # The RPU firmware bundled into boot.bin prints to the second PL011. QEMU
-# does not wait for a connection, so output before connecting is lost.
-# Use a chardev, as the multiarch wrapper swaps "tcp:127.0.0.1:" arguments
-# with the runqemu slirp network options. The hardware device tree binds
-# the UART to the chardev named serial3.
-SCOBC_QEMU_RPU_SERIAL ?= "-chardev socket,id=serial3,host=127.0.0.1,port=4321,server=on,wait=off -serial chardev:serial3"
+# connects to optional serial listeners and retries every second. Start
+# listeners before QEMU to capture early RPU and SP output.
+# The hardware device tree binds the UART to the chardev named serial3.
+# The multiarch wrapper launches QEMU via a shell, which expands this at runtime.
+SCOBC_QEMU_SOCKET_DIR = "${SCOBC_QEMU_RUN_DIR:-.}"
+SCOBC_QEMU_RPU_SERIAL ?= "-chardev socket,id=serial3,path=${SCOBC_QEMU_SOCKET_DIR}/rpu-serial.sock,server=off,reconnect=1 -serial chardev:serial3"
 QEMU_HW_SERIAL ?= "-serial null -serial null -serial mon:stdio ${@ \
     d.getVar('SCOBC_QEMU_RPU_SERIAL') \
     if bb.utils.to_boolean(d.getVar('ENABLE_RPU_FIRMWARE'), False) \
@@ -53,9 +58,9 @@ QB_OPT_APPEND:append:scobc-qemu-boot-qspi = " \
 # it to SPI1 over remote-port. The multiarch wrapper starts the riscv32
 # instance given with -asu-args in the common machine path, where both
 # sides find the remote-port socket.
-SCOBC_QEMU_SP_SERIAL ?= "-serial tcp:127.0.0.1:4322,server=on,wait=off"
+SCOBC_QEMU_SP_SERIAL ?= "-serial unix:${SCOBC_QEMU_SOCKET_DIR}/sp-serial.sock,server=off,reconnect=1"
 # Human monitor for qom-set on the sensor models
-SCOBC_QEMU_SP_MONITOR ?= "-monitor tcp:127.0.0.1:4323,server=on,wait=off"
+SCOBC_QEMU_SP_MONITOR ?= "-monitor unix:${SCOBC_QEMU_SOCKET_DIR}/sp-monitor.sock,server=on,wait=off"
 
 QEMU_HW_DTB_PS:scobc-qemu-sp = "${QEMU_HW_DTB_PATH}/board-scobc-v1-ps-sp-virt.dtb"
 # The safety processor resets the whole Versal, so the PMC instance has to

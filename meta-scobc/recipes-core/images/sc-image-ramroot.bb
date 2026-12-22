@@ -19,7 +19,7 @@ IMAGE_FSTYPES:append = " wic.qemu-sd"
 QB_DEFAULT_FSTYPE = "wic.qemu-sd"
 QB_FSINFO = "wic:no-kernel-in-fs"
 QB_ROOTFS = ""
-QB_ROOTFS_OPT = " -drive if=sd,index=${QEMU_HW_SD_DRIVE_INDEX},file=@ROOTFS@,format=raw"
+QB_ROOTFS_OPT = " -drive if=sd,index=${QEMU_HW_SD_DRIVE_INDEX},file=@ROOTFS@,format=raw${SCOBC_QEMU_SNAPSHOT_OPT}"
 
 # PetaLinux normally places the plain fitImage in IMAGE_BOOT_FILES.
 # Replace it with the artifact appropriate for the selected mode.
