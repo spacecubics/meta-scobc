@@ -17,9 +17,13 @@ SCOBC_QEMU_OS_SOURCE ??= "sd"
 
 # Run the safety processor alongside the Versal model
 ENABLE_SP_EMULATION ??= "1"
+# Attach a blank SD card image when the OS runs from eMMC (default: no card
+# inserted, matching an empty SD slot on real hardware)
+SCOBC_QEMU_SD_CARD ??= "0"
 
 MACHINEOVERRIDES .= ":scobc-qemu-boot-${SCOBC_QEMU_BOOT_SOURCE}:scobc-qemu-os-${SCOBC_QEMU_OS_SOURCE}"
 MACHINEOVERRIDES .= "${@':scobc-qemu-sp' if bb.utils.to_boolean(d.getVar('ENABLE_SP_EMULATION'), False) else ''}"
+MACHINEOVERRIDES .= "${@':scobc-qemu-sd-card' if bb.utils.to_boolean(d.getVar('SCOBC_QEMU_SD_CARD'), False) else ''}"
 
 # Keep writes private to each QEMU process, including across guest resets (not QEMU instance restarts)
 SCOBC_QEMU_SNAPSHOT ??= "1"
@@ -48,6 +52,34 @@ QEMU_HW_BOOT_MODE:scobc-qemu-boot-qspi = "2"
 
 QEMU_HW_SD_DRIVE_INDEX ?= "0"
 QEMU_HW_SD_DRIVE_INDEX:scobc-qemu-os-emmc = "3"
+
+# Onboard eMMC: 32 GiB on Rev. B, 64 GiB on Rev. A. Optional SD card: 16 GiB.
+SCOBC_QEMU_EMMC_SIZE ?= "34359738368"
+SCOBC_QEMU_EMMC_SIZE:scobc-v1-reva = "68719476736"
+SCOBC_QEMU_SD_SIZE ?= "17179869184"
+
+# OS on SD: always attach a blank eMMC.
+SCOBC_QEMU_SECONDARY_STORAGE_SIZE:scobc-qemu-os-sd = "${SCOBC_QEMU_EMMC_SIZE}"
+SCOBC_QEMU_SECONDARY_STORAGE_IMAGE:scobc-qemu-os-sd = "qemu-emmc-${MACHINE}.img"
+EXTRA_IMAGEDEPENDS:append:scobc-qemu-os-sd = " qemu-mmc-image"
+QB_OPT_APPEND:append:scobc-qemu-os-sd = " \
+    -drive file=@DEPLOY_DIR_IMAGE@/${SCOBC_QEMU_SECONDARY_STORAGE_IMAGE},if=sd,format=raw,index=3${SCOBC_QEMU_SNAPSHOT_OPT}"
+
+# OS on eMMC: extend only the QEMU copy to the board's full eMMC capacity.
+CONVERSION_CMD:qemu-sd:append:scobc-qemu-os-emmc () {
+    qemu_image="${IMGDEPLOYDIR}/${IMAGE_NAME}.${type}.qemu-sd"
+    if [ "$(stat -c %s "$qemu_image")" -gt "${SCOBC_QEMU_EMMC_SIZE}" ]; then
+        bbfatal "$qemu_image exceeds the eMMC capacity of ${SCOBC_QEMU_EMMC_SIZE} bytes"
+    fi
+    qemu-img resize -f raw "$qemu_image" "${SCOBC_QEMU_EMMC_SIZE}"
+}
+
+# Leave the SD slot empty unless a card is requested.
+SCOBC_QEMU_SECONDARY_STORAGE_SIZE:scobc-qemu-os-emmc = "${SCOBC_QEMU_SD_SIZE}"
+SCOBC_QEMU_SECONDARY_STORAGE_IMAGE:scobc-qemu-os-emmc = "qemu-sd-${MACHINE}.img"
+EXTRA_IMAGEDEPENDS:append:scobc-qemu-os-emmc:scobc-qemu-sd-card = " qemu-mmc-image"
+QB_OPT_APPEND:append:scobc-qemu-os-emmc:scobc-qemu-sd-card = " \
+    -drive file=@DEPLOY_DIR_IMAGE@/${SCOBC_QEMU_SECONDARY_STORAGE_IMAGE},if=sd,format=raw,index=0${SCOBC_QEMU_SNAPSHOT_OPT}"
 
 # Both QSPI flashes read the padded boot image from xilinx-bootbin
 QB_OPT_APPEND:append:scobc-qemu-boot-qspi = " \
